@@ -15,8 +15,14 @@ on:
         required: false
         type: boolean
         default: true
+      artifact_run_id:
+        description: "Optional workflow run ID to publish an already-built APK artifact without rebuilding"
+        required: false
+        type: string
+        default: ""
 
 permissions:
+  actions: read
   contents: write
 
 jobs:
@@ -26,20 +32,24 @@ jobs:
 
     steps:
       - name: Free disk space for Android NDK and Vulkan shader build
+        if: ${{ github.event_name == 'push' || inputs.artifact_run_id == '' }}
         run: |
           sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/share/boost /opt/hostedtoolcache/CodeQL || true
           df -h
 
       - name: Checkout repository
+        if: ${{ github.event_name == 'push' || inputs.artifact_run_id == '' }}
         uses: actions/checkout@v4
 
       - name: Set up JDK 21
+        if: ${{ github.event_name == 'push' || inputs.artifact_run_id == '' }}
         uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: "21"
 
       - name: Configure Android SDK (API 36, NDK 27.3, CMake 3.31.6)
+        if: ${{ github.event_name == 'push' || inputs.artifact_run_id == '' }}
         run: |
           SDK_DIR="${ANDROID_HOME:-/usr/local/lib/android/sdk}"
           SDKMANAGER="${SDK_DIR}/cmdline-tools/latest/bin/sdkmanager"
@@ -52,15 +62,18 @@ jobs:
           echo "sdk.dir=${SDK_DIR}" > local.properties
 
       - name: Fetch pinned llama.cpp + Vulkan-Headers and apply patch
+        if: ${{ github.event_name == 'push' || inputs.artifact_run_id == '' }}
         run: |
           chmod +x scripts/setup-deps.sh scripts/fold8-usb-bridge.sh gradlew
           ./scripts/setup-deps.sh
 
       - name: Build ARM64 Debug APK and run unit tests
+        if: ${{ github.event_name == 'push' || inputs.artifact_run_id == '' }}
         run: ./gradlew assembleDebug testDebugUnitTest --no-daemon
 
       - name: Package APK asset and SHA-256 checksum
         id: pkg
+        if: ${{ github.event_name == 'push' || inputs.artifact_run_id == '' }}
         env:
           INPUT_TAG: ${{ inputs.tag_name }}
         run: |
@@ -78,17 +91,40 @@ jobs:
           ls -lh dist/
 
       - name: Upload workflow artifact
+        if: ${{ github.event_name == 'push' || inputs.artifact_run_id == '' }}
         uses: actions/upload-artifact@v4
         with:
           name: FoldEdgeAI-${{ steps.pkg.outputs.tag }}-arm64-debug
           path: dist/*
           retention-days: 30
 
+      - name: Download existing APK artifact
+        if: ${{ github.event_name == 'workflow_dispatch' && inputs.artifact_run_id != '' }}
+        uses: actions/download-artifact@v4
+        with:
+          run-id: ${{ inputs.artifact_run_id }}
+          github-token: ${{ github.token }}
+          name: FoldEdgeAI-${{ inputs.tag_name }}-arm64-debug
+          path: dist
+
+      - name: Resolve existing artifact metadata and verify checksum
+        id: existing_pkg
+        if: ${{ github.event_name == 'workflow_dispatch' && inputs.artifact_run_id != '' }}
+        env:
+          INPUT_TAG: ${{ inputs.tag_name }}
+        run: |
+          TAG="${INPUT_TAG}"
+          ASSET_NAME="FoldEdgeAI-${TAG}-arm64-debug.apk"
+          ls -lh dist/
+          (cd dist && sha256sum -c "${ASSET_NAME}.sha256")
+          echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
+          echo "asset=${ASSET_NAME}" >> "$GITHUB_OUTPUT"
+
       - name: Create or update GitHub Release
         env:
           GH_TOKEN: ${{ github.token }}
-          TAG: ${{ steps.pkg.outputs.tag }}
-          ASSET: ${{ steps.pkg.outputs.asset }}
+          TAG: ${{ steps.pkg.outputs.tag || steps.existing_pkg.outputs.tag }}
+          ASSET: ${{ steps.pkg.outputs.asset || steps.existing_pkg.outputs.asset }}
           PRERELEASE: ${{ github.event_name == 'push' || inputs.prerelease }}
         run: |
           SHA256=$(awk '{print $1}' "dist/${ASSET}.sha256")
@@ -115,16 +151,21 @@ jobs:
           - **라이선스:** 자체 소스는 MIT License, 포함된 서드파티 런타임(\`qnn-runtime\`, \`LiteRT-LM\`, \`llama.cpp\` 등)은 각 제공자 라이선스 적용 (\`THIRD_PARTY_NOTICES.md\` 참고)
           EOF
           )
-          if gh release view "${TAG}" >/dev/null 2>&1; then
-            gh release upload "${TAG}" "dist/${ASSET}" "dist/${ASSET}.sha256" --clobber
+          if gh release view "${TAG}" --repo "${GITHUB_REPOSITORY}" >/dev/null 2>&1; then
+            gh release upload "${TAG}" --repo "${GITHUB_REPOSITORY}" "dist/${ASSET}" "dist/${ASSET}.sha256" --clobber
           else
-            PRE_FLAG=""
+            EXTRA_FLAGS=()
             if [ "${PRERELEASE}" = "true" ]; then
-              PRE_FLAG="--prerelease"
+              EXTRA_FLAGS+=(--prerelease)
+            fi
+            # Omit --target so GitHub does not reject releases across workflow-file diffs
+            # with HTTP 403 ("Resource not accessible by integration").
+            if gh api "repos/${GITHUB_REPOSITORY}/git/ref/tags/${TAG}" >/dev/null 2>&1; then
+              EXTRA_FLAGS+=(--verify-tag)
             fi
             gh release create "${TAG}" \
-              --target "${GITHUB_SHA}" \
-              ${PRE_FLAG} \
+              --repo "${GITHUB_REPOSITORY}" \
+              "${EXTRA_FLAGS[@]}" \
               --title "FoldEdge AI ${TAG} (ARM64 Debug APK)" \
               --notes "${NOTES}" \
               "dist/${ASSET}" \
