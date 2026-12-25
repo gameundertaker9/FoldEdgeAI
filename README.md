@@ -56,6 +56,16 @@
    - **12GB 최대 밀집 모델**: Qwen 3 8B Q4_K_M (~5.0GB, `mmap` + `Q4_0 KV` + 4K ctx)
    - **MoE Flash Streaming (`DirectIO + Lazy Engram`)**: Qwen4-35B-A3B (`IQ2_XXS`), Qwen3.5-35B-A3B (`IQ3_XXS`)
 
+## APK 다운로드 (GitHub Release)
+
+153MB 크기의 빌드된 APK는 Git 단일 파일 용량 제한(100MB) 때문에 저장소 커밋이 아닌 **[GitHub Releases](https://github.com/gameundertaker9/FoldEdgeAI/releases)** 페이지에서 배포합니다.
+
+- `v*` 형식의 Git 태그(예: `v1.0.0-fold8`)를 푸시하거나 Actions 탭에서 **Build & Release ARM64 APK** 워크플로우를 수동 실행하면 GitHub Actions가 자동으로 빌드·테스트 후 APK 및 `.sha256` 파일을 Release에 첨부합니다.
+- 다운로드 후 설치:
+  ```bash
+  adb install -r FoldEdgeAI-v1.0.0-fold8-arm64-debug.apk
+  ```
+
 ## 빌드 및 설치 방법
 
 ```bash

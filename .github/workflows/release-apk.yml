@@ -1,0 +1,129 @@
+name: Build & Release ARM64 APK
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+    inputs:
+      tag_name:
+        description: "Release tag to create or update (e.g. v1.0.0-fold8)"
+        required: true
+        default: "v1.0.0-fold8"
+      prerelease:
+        description: "Mark release as pre-release (recommended for debug builds)"
+        required: false
+        type: boolean
+        default: true
+
+permissions:
+  contents: write
+
+jobs:
+  build-and-release:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+
+    steps:
+      - name: Free disk space for Android NDK and Vulkan shader build
+        run: |
+          sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/share/boost /opt/hostedtoolcache/CodeQL || true
+          df -h
+
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      - name: Configure Android SDK (API 36, NDK 27.3, CMake 3.31.6)
+        run: |
+          SDK_DIR="${ANDROID_HOME:-/usr/local/lib/android/sdk}"
+          SDKMANAGER="${SDK_DIR}/cmdline-tools/latest/bin/sdkmanager"
+          if [ ! -x "${SDKMANAGER}" ]; then
+            echo "cmdline-tools not found at ${SDKMANAGER}"
+            exit 1
+          fi
+          yes | "${SDKMANAGER}" --licenses >/dev/null || true
+          "${SDKMANAGER}" "platforms;android-36" "build-tools;35.0.0" "ndk;27.3.13750724" "cmake;3.31.6"
+          echo "sdk.dir=${SDK_DIR}" > local.properties
+
+      - name: Fetch pinned llama.cpp + Vulkan-Headers and apply patch
+        run: |
+          chmod +x scripts/setup-deps.sh scripts/fold8-usb-bridge.sh gradlew
+          ./scripts/setup-deps.sh
+
+      - name: Build ARM64 Debug APK and run unit tests
+        run: ./gradlew assembleDebug testDebugUnitTest --no-daemon
+
+      - name: Package APK asset and SHA-256 checksum
+        id: pkg
+        env:
+          INPUT_TAG: ${{ inputs.tag_name }}
+        run: |
+          if [[ "${GITHUB_REF}" == refs/tags/* ]]; then
+            TAG="${GITHUB_REF_NAME}"
+          else
+            TAG="${INPUT_TAG:-v1.0.0-fold8}"
+          fi
+          mkdir -p dist
+          ASSET_NAME="FoldEdgeAI-${TAG}-arm64-debug.apk"
+          cp app/build/outputs/apk/debug/app-debug.apk "dist/${ASSET_NAME}"
+          (cd dist && sha256sum "${ASSET_NAME}" > "${ASSET_NAME}.sha256")
+          echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
+          echo "asset=${ASSET_NAME}" >> "$GITHUB_OUTPUT"
+          ls -lh dist/
+
+      - name: Upload workflow artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: FoldEdgeAI-${{ steps.pkg.outputs.tag }}-arm64-debug
+          path: dist/*
+          retention-days: 30
+
+      - name: Create or update GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.pkg.outputs.tag }}
+          ASSET: ${{ steps.pkg.outputs.asset }}
+          PRERELEASE: ${{ github.event_name == 'push' || inputs.prerelease }}
+        run: |
+          SHA256=$(awk '{print $1}' "dist/${ASSET}.sha256")
+          NOTES=$(cat <<EOF
+          ## FoldEdge AI ${TAG} (Galaxy Z Fold 8 · 12GB RAM · ARM64)
+
+          갤럭시 Z 폴드8(\`SM8850\` / Snapdragon 8 Elite Gen 5 / Hexagon v81 NPU / Adreno 840 GPU)용 듀얼 엔진 로컬 LLM/VLM 앱(Debug 서명 빌드)입니다.
+
+          ### 주요 기능
+          - **Engine A:** Google LiteRT-LM \`0.21.0\` + Qualcomm QNN \`2.53.0\` (\`Hexagon v81/v79\` NPU)
+          - **Engine B:** \`llama.cpp\` + \`libmtmd\` VLM JNI (\`Adreno 840 Vulkan GPU\` + \`ARMv8.7 i8mm CPU\`)
+          - **MoE Flash Streaming:** \`Direct I/O\` + \`Lazy Engram\` + Hot Expert RAM 캐시 (\`Qwen4-35B-A3B\` / \`Qwen3.5-35B-A3B\` 프리셋)
+          - **USB 외부 AI 엔진 모드:** Ktor OpenAI 호환 API (\`/v1/chat/completions\` SSE + Base64 VLM), \`PARTIAL_WAKE_LOCK\`, PC 브릿지 스크립트
+
+          ### 설치 방법
+          \`\`\`bash
+          adb install -r ${ASSET}
+          \`\`\`
+
+          - **SHA-256:** \`${SHA256}\`
+          - **대상 기기:** \`arm64-v8a\` 전용 (Android 12 / API 31 이상)
+          EOF
+          )
+          if gh release view "${TAG}" >/dev/null 2>&1; then
+            gh release upload "${TAG}" "dist/${ASSET}" "dist/${ASSET}.sha256" --clobber
+          else
+            PRE_FLAG=""
+            if [ "${PRERELEASE}" = "true" ]; then
+              PRE_FLAG="--prerelease"
+            fi
+            gh release create "${TAG}" \
+              --target "${GITHUB_SHA}" \
+              ${PRE_FLAG} \
+              --title "FoldEdge AI ${TAG} (ARM64 Debug APK)" \
+              --notes "${NOTES}" \
+              "dist/${ASSET}" \
+              "dist/${ASSET}.sha256"
+          fi
