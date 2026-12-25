@@ -97,6 +97,8 @@ jobs:
 
           갤럭시 Z 폴드8(\`SM8850\` / Snapdragon 8 Elite Gen 5 / Hexagon v81 NPU / Adreno 840 GPU)용 듀얼 엔진 로컬 LLM/VLM 앱(Debug 서명 빌드)입니다.
 
+          > **주의 (실험용 · 면책):** 이 앱은 개인적인 흥미·실험 목적의 비영리 프로젝트로, 어떠한 보증 없이 **"있는 그대로(AS IS)"** 제공됩니다. 사용 중 발생하는 버그·발열·배터리 소모·강제 종료·데이터 손실 등 모든 불이익에 대해 제작자는 책임지지 않습니다.
+
           ### 주요 기능
           - **Engine A:** Google LiteRT-LM \`0.21.0\` + Qualcomm QNN \`2.53.0\` (\`Hexagon v81/v79\` NPU)
           - **Engine B:** \`llama.cpp\` + \`libmtmd\` VLM JNI (\`Adreno 840 Vulkan GPU\` + \`ARMv8.7 i8mm CPU\`)
@@ -110,6 +112,7 @@ jobs:
 
           - **SHA-256:** \`${SHA256}\`
           - **대상 기기:** \`arm64-v8a\` 전용 (Android 12 / API 31 이상)
+          - **라이선스:** 자체 소스는 MIT License, 포함된 서드파티 런타임(\`qnn-runtime\`, \`LiteRT-LM\`, \`llama.cpp\` 등)은 각 제공자 라이선스 적용 (\`THIRD_PARTY_NOTICES.md\` 참고)
           EOF
           )
           if gh release view "${TAG}" >/dev/null 2>&1; then

@@ -118,3 +118,8 @@ curl http://127.0.0.1:11434/v1/chat/completions \
 - `GET /v1/models` — 로드된 모델 목록 (Bearer 인증 선택)
 - `GET /v1/telemetry` — 실시간 RAM / 발열 / TTFT / Decode TPS
 - `POST /v1/chat/completions` — 블로킹 JSON 및 실시간 SSE 스트리밍 + Base64 VLM 이미지 입력
+
+## 라이선스 및 서드파티 고지
+
+- 자체 소스 코드는 [MIT License](LICENSE)로 제공됩니다(`Copyright (c) 2026 gameundertaker9`).
+- 빌드 시 내려받거나 APK에 포함되는 외부 라이브러리·런타임(`llama.cpp`, `Vulkan-Headers`, `LiteRT-LM`, Qualcomm `qnn-runtime` 등)은 각 제공자의 라이선스를 따르며, 상세 내용은 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)를 참고해 주세요.
