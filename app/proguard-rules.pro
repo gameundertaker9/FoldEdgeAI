@@ -1,0 +1,4 @@
+-keep class com.foldedge.ai.engine.LlamaJniBridge { *; }
+-keep class com.foldedge.ai.engine.LlamaJniBridge$* { *; }
+-keep class com.google.ai.edge.litertlm.** { *; }
+-keepattributes *Annotation*,Signature,InnerClasses,EnclosingMethod
